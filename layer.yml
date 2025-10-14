@@ -1,0 +1,27 @@
+service: graphql-coffee-layer
+frameworkVersion: '3'
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: ap-southeast-1
+
+layers:
+  common:
+    path: .
+    name: ${self:service}-${sls:stage}
+    description: Common dependencies for GraphQL Coffee
+    compatibleRuntimes:
+      - nodejs20.x
+
+package:
+  patterns:
+    - '!**'
+    - 'nodejs/**'
+
+resources:
+  Outputs:
+    CommonLayerArn:
+      Value: !Ref CommonLambdaLayer
+      Export:
+        Name: ${self:service}-${sls:stage}-arn

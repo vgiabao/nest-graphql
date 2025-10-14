@@ -1,0 +1,42 @@
+service: graphql-coffee-layer
+frameworkVersion: '3'
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: ap-southeast-1
+
+custom:
+  layerName: ${self:service}-${sls:stage}
+
+layers:
+  common:
+    path: layer-dir
+    name: ${self:custom.layerName}
+    description: Common dependencies layer for NestJS GraphQL applications
+    retain: false
+    compatibleRuntimes:
+      - nodejs20.x
+    licenseInfo: MIT
+    # Allow other AWS accounts to use this layer (optional)
+    # allowedAccounts:
+    #   - 123456789012
+
+package:
+  patterns:
+    - '!**'
+    - 'layer-dir/**'
+
+resources:
+  Outputs:
+    CommonDependenciesLayerExport:
+      Description: "ARN of the Common Dependencies Lambda Layer"
+      Value: !Ref CommonLambdaLayer
+      Export:
+        Name: ${self:service}-${sls:stage}-layer-arn
+    
+    CommonDependenciesLayerVersion:
+      Description: "Version ARN of the Common Dependencies Lambda Layer"
+      Value: !Ref CommonLambdaLayerVersion
+      Export:
+        Name: ${self:service}-${sls:stage}-layer-version-arn

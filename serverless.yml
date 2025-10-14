@@ -1,19 +1,138 @@
-service: graphql-coffee
+service: graphql-coffee-dev
 frameworkVersion: '3'
 provider:
   name: aws
   runtime: nodejs20.x
-  region: us-east-1
+  stage: dev
+  region: ap-southeast-1
   memorySize: 512
-  timeout: 10
-  environment:
-    NODE_ENV: production
+  timeout: 15
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - rds:DescribeDBClusters
+            - rds:DescribeDBInstances
+          Resource: '*'
+        - Effect: Allow
+          Action:
+            - rds-data:ExecuteStatement
+            - rds-data:BatchExecuteStatement
+            - rds-data:BeginTransaction
+            - rds-data:CommitTransaction
+            - rds-data:RollbackTransaction
+          Resource:
+            - !Sub
+              - 'arn:aws:rds:${AWS::Region}:${AWS::AccountId}:cluster:${DBClusterName}'
+              - DBClusterName: !Ref DBCluster
+
+custom:
+  config: ${file(./config/config.yml)}
+
 package:
-  individually: true
-  excludeDevDependencies: true
-  exclude:
-    - node_modules/**
-    - .vscode/**
-    - .gitignore
-    - .git/**
-    - README.md
+  patterns:
+    - '!**'
+    - 'dist/**'
+resources:
+  Resources:
+    # Simple VPC
+    VPC:
+      Type: AWS::EC2::VPC
+      Properties:
+        CidrBlock: 10.0.0.0/16
+        EnableDnsSupport: true
+        EnableDnsHostnames: true
+
+    PrivateSubnet:
+      Type: AWS::EC2::Subnet
+      Properties:
+        VpcId: !Ref VPC
+        CidrBlock: 10.0.1.0/24
+        AvailabilityZone: !Select [0, !GetAZs '']
+
+    DBSubnet:
+      Type: AWS::EC2::Subnet
+      Properties:
+        VpcId: !Ref VPC
+        CidrBlock: 10.0.2.0/24
+        AvailabilityZone: !Select [1, !GetAZs '']
+
+    DBSubnetGroup:
+      Type: AWS::RDS::DBSubnetGroup
+      Properties:
+        DBSubnetGroupDescription: Subnet group for RDS
+        SubnetIds:
+          - !Ref PrivateSubnet
+          - !Ref DBSubnet
+
+    LambdaSecurityGroup:
+      Type: AWS::EC2::SecurityGroup
+      Properties:
+        GroupDescription: Security group for Lambda
+        VpcId: !Ref VPC
+        SecurityGroupEgress:
+          - IpProtocol: -1
+            CidrIp: 0.0.0.0/0
+
+    DBSecurityGroup:
+      Type: AWS::EC2::SecurityGroup
+      Properties:
+        GroupDescription: Security group for RDS
+        VpcId: !Ref VPC
+        SecurityGroupIngress:
+          - IpProtocol: tcp
+            FromPort: 5432
+            ToPort: 5432
+            SourceSecurityGroupId: !Ref LambdaSecurityGroup
+
+    # Use Aurora Serverless v2 for database (cheaper for short usage)
+    DBCluster:
+      Type: AWS::RDS::DBCluster
+      Properties:
+        Engine: aurora-postgresql
+        EngineMode: provisioned
+        EngineVersion: '15.4'
+        Port: ${self:custom.config.DB_PORT}
+        DatabaseName: ${self:custom.config.DB_NAME}
+        MasterUsername: ${self:custom.config.DB_USER}
+        MasterUserPassword: ${self:custom.config.DB_PASSWORD}
+        DBSubnetGroupName: !Ref DBSubnetGroup
+        VpcSecurityGroupIds:
+          - !Ref DBSecurityGroup
+        ServerlessV2ScalingConfiguration:
+          MinCapacity: 1 # Minimum capacity units
+          MaxCapacity: 1 # Maximum capacity units
+        DeletionProtection: false # Allow deletion for testing
+
+    DBInstance:
+      Type: AWS::RDS::DBInstance
+      Properties:
+        DBInstanceClass: db.serverless
+        DBClusterIdentifier: !Ref DBCluster
+        Engine: aurora-postgresql
+        PubliclyAccessible: false
+
+functions:
+  graphql:
+    handler: dist/main.handler
+    timeout: 10
+    layers:
+      - ${cf:graphql-coffee-layer-${sls:stage}.CommonLayerArn}
+    vpc:
+      securityGroupIds:
+        - !Ref LambdaSecurityGroup
+      subnetIds:
+        - !Ref PrivateSubnet
+    events:
+      - httpApi: '*'
+    environment:
+      DB_HOST: !GetAtt DBCluster.Endpoint.Address
+      DB_PORT: ${self:custom.config.DB_PORT}
+      DB_NAME: ${self:custom.config.DB_NAME}
+      DB_USER: ${self:custom.config.DB_USER}
+      DB_PASSWORD: ${self:custom.config.DB_PASSWORD}
+      DB_SECRET_ARN: ${self:custom.config.DB_SECRET_ARN}
+      NODE_ENV: ${self:custom.config.NODE_ENV}
+      # AWS Lambda Powertools configuration
+      LOG_LEVEL: DEBUG

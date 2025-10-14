@@ -70,5 +70,9 @@ export abstract class IMutation {
     createDrink?: DrinkResult;
 }
 
+export abstract class ISubscription {
+    coffeeAdded: Coffee;
+}
+
 export type DrinkResult = Tea | Coffee;
 type Nullable<T> = T | null;

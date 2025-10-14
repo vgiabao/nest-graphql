@@ -1,5 +1,5 @@
 import { Args, Mutation, Query, Resolver, Subscription } from '@nestjs/graphql';
-import { ParseIntPipe } from '@nestjs/common';
+import { Logger, ParseIntPipe } from '@nestjs/common';
 import { CoffeesService } from './coffees.service';
 import * as GraphQLTypes from '../graphql-types';
 import { CreateCoffeeInput } from './dto/create-coffee.input';
@@ -9,12 +9,14 @@ import { Coffee } from './entities/coffee.entity';
 
 @Resolver()
 export class CoffeesResolver {
+  private readonly logger = new Logger('CoffeesResolver');
   constructor(
     private readonly coffeesService: CoffeesService,
     private readonly pubSub: PubSub,
   ) {}
   @Query('coffees')
   async findAll(): Promise<GraphQLTypes.Coffee[]> {
+    this.logger.log('Fetching all coffees');
     return this.coffeesService.findAll();
   }
 
