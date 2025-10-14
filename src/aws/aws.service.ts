@@ -15,7 +15,7 @@ export class AwsService {
     host: 'localhost',
     port: 5432,
     username: 'postgres',
-    password: 'pass123',
+    password: 'sample_pw',
     database: 'postgres',
     autoLoadEntities: true,
     synchronize: true,
